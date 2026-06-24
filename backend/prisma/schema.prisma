@@ -1,0 +1,297 @@
+// =========================================================
+// AthleteAI — Prisma Schema
+// PostgreSQL data model for auth, analytics, AI coaching,
+// and support ticketing.
+// =========================================================
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ---------------------------------------------------------
+// Enums
+// ---------------------------------------------------------
+
+enum Role {
+  ATHLETE
+  COACH
+  ADMIN
+}
+
+enum Sport {
+  SOCCER
+  BASKETBALL
+  OTHER
+}
+
+enum TicketStatus {
+  OPEN
+  IN_PROGRESS
+  RESOLVED
+  CLOSED
+}
+
+enum TicketPriority {
+  LOW
+  MEDIUM
+  HIGH
+  URGENT
+}
+
+enum SenderType {
+  USER
+  ADMIN
+  AI
+}
+
+enum NotificationType {
+  SUPPORT
+  AI
+  ANALYTICS
+  SYSTEM
+}
+
+// ---------------------------------------------------------
+// Core identity
+// ---------------------------------------------------------
+
+model User {
+  id                String    @id @default(uuid())
+  email             String    @unique
+  passwordHash      String
+  role              Role      @default(ATHLETE)
+  isActive          Boolean   @default(true)
+  emailVerified     Boolean   @default(false)
+
+  // Password reset flow
+  resetToken        String?
+  resetTokenExpiry  DateTime?
+
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+  lastLoginAt       DateTime?
+
+  profile           Profile?
+  matches           Match[]            @relation("AthleteMatches")
+  teamAsCoach       TeamMembership[]   @relation("CoachMemberships")
+  teamAsAthlete     TeamMembership[]   @relation("AthleteMemberships")
+  supportTickets    SupportTicket[]    @relation("TicketOwner")
+  assignedTickets   SupportTicket[]    @relation("TicketAssignee")
+  messages          Message[]
+  aiConversations   AIConversation[]
+  notifications     Notification[]
+
+  @@index([role])
+  @@map("users")
+}
+
+model Profile {
+  id            String   @id @default(uuid())
+  userId        String   @unique
+  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  firstName     String
+  lastName      String
+  avatarUrl     String?
+  bio           String?
+  sport         Sport    @default(SOCCER)
+  position      String?
+  school        String?
+  graduationYear Int?
+  height        Float?   // cm
+  weight        Float?   // kg
+  dominantFoot  String?  // for soccer-style metrics; generic otherwise
+
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@map("profiles")
+}
+
+// ---------------------------------------------------------
+// Teams (lightweight, supports Coach <-> Athlete grouping)
+// ---------------------------------------------------------
+
+model Team {
+  id          String           @id @default(uuid())
+  name        String
+  sport       Sport            @default(SOCCER)
+  createdAt   DateTime         @default(now())
+  memberships TeamMembership[]
+
+  @@map("teams")
+}
+
+model TeamMembership {
+  id        String   @id @default(uuid())
+  teamId    String
+  team      Team     @relation(fields: [teamId], references: [id], onDelete: Cascade)
+
+  // For an ATHLETE row, athleteId is set; for a COACH row, coachId is set.
+  athleteId String?
+  athlete   User?    @relation("AthleteMemberships", fields: [athleteId], references: [id])
+
+  coachId   String?
+  coach     User?    @relation("CoachMemberships", fields: [coachId], references: [id])
+
+  joinedAt  DateTime @default(now())
+
+  @@unique([teamId, athleteId])
+  @@unique([teamId, coachId])
+  @@map("team_memberships")
+}
+
+// ---------------------------------------------------------
+// Sports analytics
+// ---------------------------------------------------------
+
+model Match {
+  id            String            @id @default(uuid())
+  athleteId     String
+  athlete       User              @relation("AthleteMatches", fields: [athleteId], references: [id], onDelete: Cascade)
+
+  opponent      String
+  matchDate     DateTime
+  competition   String?
+  isHome        Boolean           @default(true)
+  result        String?           // e.g. "W 3-1"
+
+  createdAt     DateTime          @default(now())
+  updatedAt     DateTime          @updatedAt
+
+  statistics    PlayerStatistic?
+
+  @@index([athleteId, matchDate])
+  @@map("matches")
+}
+
+// One row of structured statistics per match per athlete.
+model PlayerStatistic {
+  id               String   @id @default(uuid())
+  matchId          String   @unique
+  match            Match    @relation(fields: [matchId], references: [id], onDelete: Cascade)
+
+  minutesPlayed    Int      @default(0)
+  goals            Int      @default(0)
+  assists          Int      @default(0)
+  shots            Int      @default(0)
+  shotsOnTarget    Int      @default(0)
+  passesAttempted  Int      @default(0)
+  passesCompleted  Int      @default(0)
+  tackles          Int      @default(0)
+  interceptions    Int      @default(0)
+  duelsWon         Int      @default(0)
+  distanceKm       Float?
+  matchRating      Float    // e.g. 0.0 - 10.0
+
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  @@map("player_statistics")
+}
+
+// ---------------------------------------------------------
+// AI Coach
+// ---------------------------------------------------------
+
+model AIConversation {
+  id          String     @id @default(uuid())
+  userId      String
+  user        User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  title       String     @default("New conversation")
+  intent      String?    // e.g. "PERFORMANCE_ANALYSIS", "TRAINING_PLAN"
+
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+
+  messages    AIMessage[]
+
+  @@index([userId])
+  @@map("ai_conversations")
+}
+
+model AIMessage {
+  id             String         @id @default(uuid())
+  conversationId String
+  conversation   AIConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  role           String         // "user" | "assistant" | "system"
+  content        String
+  tokensUsed     Int?
+
+  createdAt      DateTime       @default(now())
+
+  @@index([conversationId])
+  @@map("ai_messages")
+}
+
+// ---------------------------------------------------------
+// Customer support
+// ---------------------------------------------------------
+
+model SupportTicket {
+  id           String         @id @default(uuid())
+  ownerId      String
+  owner        User           @relation("TicketOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+
+  assigneeId   String?
+  assignee     User?          @relation("TicketAssignee", fields: [assigneeId], references: [id])
+
+  subject      String
+  category     String         @default("GENERAL") // GENERAL | BILLING | TECHNICAL | ACCOUNT
+  status       TicketStatus   @default(OPEN)
+  priority     TicketPriority @default(MEDIUM)
+
+  createdAt    DateTime       @default(now())
+  updatedAt    DateTime       @updatedAt
+  closedAt     DateTime?
+
+  messages     Message[]
+
+  @@index([status])
+  @@index([ownerId])
+  @@map("support_tickets")
+}
+
+model Message {
+  id         String        @id @default(uuid())
+  ticketId   String
+  ticket     SupportTicket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+
+  senderId   String
+  sender     User          @relation(fields: [senderId], references: [id])
+  senderType SenderType    @default(USER)
+
+  body       String
+  createdAt  DateTime      @default(now())
+
+  @@index([ticketId])
+  @@map("messages")
+}
+
+// ---------------------------------------------------------
+// Notifications
+// ---------------------------------------------------------
+
+model Notification {
+  id        String           @id @default(uuid())
+  userId    String
+  user      User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  type      NotificationType
+  title     String
+  body      String
+  isRead    Boolean          @default(false)
+  link      String?
+
+  createdAt DateTime         @default(now())
+
+  @@index([userId, isRead])
+  @@map("notifications")
+}

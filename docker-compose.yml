@@ -1,0 +1,61 @@
+# AthleteAI — full local stack: Postgres + analytics + backend + frontend.
+# Bring it all up with:  docker compose up --build
+version: "3.9"
+
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: athleteai
+      POSTGRES_PASSWORD: athleteai
+      POSTGRES_DB: athleteai
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U athleteai"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  analytics:
+    build: ./analytics-service
+    restart: unless-stopped
+    environment:
+      ALLOWED_ORIGINS: http://localhost:5000,http://localhost:5173
+    ports:
+      - "8000:8000"
+
+  backend:
+    build: ./backend
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      PORT: 5000
+      CLIENT_URL: http://localhost
+      DATABASE_URL: postgresql://athleteai:athleteai@db:5432/athleteai?schema=public
+      JWT_ACCESS_SECRET: change_me_access_secret
+      JWT_REFRESH_SECRET: change_me_refresh_secret
+      JWT_ACCESS_EXPIRES_IN: 15m
+      JWT_REFRESH_EXPIRES_IN: 7d
+      OPENAI_API_KEY: ${OPENAI_API_KEY}
+      OPENAI_MODEL: gpt-4o-mini
+      ANALYTICS_SERVICE_URL: http://analytics:8000
+    ports:
+      - "5000:5000"
+
+  frontend:
+    build: ./frontend
+    restart: unless-stopped
+    depends_on:
+      - backend
+    ports:
+      - "80:80"
+
+volumes:
+  pgdata:

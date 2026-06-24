@@ -1,0 +1,42 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+  }
+  body {
+    background-color: #0B0F0E;
+  }
+  /* Visible focus rings everywhere — accessibility floor, not optional. */
+  :focus-visible {
+    outline: 2px solid #C8FF4D;
+    outline-offset: 2px;
+  }
+  ::selection {
+    background-color: #C8FF4D;
+    color: #0B0F0E;
+  }
+}
+
+@layer components {
+  .btn-primary {
+    @apply inline-flex items-center justify-center rounded-md bg-accent-lime px-5 py-2.5 font-body font-semibold text-base
+           transition-transform duration-150 hover:scale-[1.02] active:scale-[0.98] disabled:opacity-50 disabled:pointer-events-none;
+  }
+  .btn-secondary {
+    @apply inline-flex items-center justify-center rounded-md border border-base-border bg-base-surface px-5 py-2.5 font-body font-semibold text-ink
+           transition-colors hover:border-accent-lime/50 disabled:opacity-50 disabled:pointer-events-none;
+  }
+  .card {
+    @apply rounded-xl border border-base-border bg-base-surface p-5;
+  }
+  .input-field {
+    @apply w-full rounded-md border border-base-border bg-base-raised px-3.5 py-2.5 text-sm text-ink placeholder:text-ink-faint
+           focus:border-accent-lime/60 focus:outline-none transition-colors;
+  }
+  .label {
+    @apply mb-1.5 block text-sm font-medium text-ink-muted;
+  }
+}

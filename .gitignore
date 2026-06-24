@@ -1,0 +1,22 @@
+# Dependencies
+node_modules/
+**/node_modules/
+.venv/
+__pycache__/
+**/__pycache__/
+
+# Build output
+dist/
+build/
+
+# Env & secrets
+.env
+**/.env
+!**/.env.example
+
+# Logs & OS
+*.log
+.DS_Store
+
+# Prisma generated client
+backend/node_modules/.prisma/
